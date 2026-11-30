@@ -1,0 +1,165 @@
+services:
+  name: project-energy-community
+
+  x-node-common: &node-common
+    build:
+      context: .
+      dockerfile: consumer-node/Dockerfile
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  services:
+
+    # ---------- Infraestrutura ----------
+    kafka:
+      image: apache/kafka:3.9.0
+      container_name: kafka
+      ports:
+        - "29092:29092"   # acesso a partir do host (localhost:29092)
+      environment:
+        KAFKA_NODE_ID: 1
+        KAFKA_PROCESS_ROLES: broker,controller
+        KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+        KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:29092
+        KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+        KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+        KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+        KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+        KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+        KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+        KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+        KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+        KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      volumes:
+        - kafka-data:/var/lib/kafka/data
+      healthcheck:
+        test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1" ]
+        interval: 10s
+        timeout: 10s
+        retries: 10
+        start_period: 15s
+
+    # Cria os tópicos uma vez e termina
+    kafka-init:
+      image: apache/kafka:3.9.0
+      container_name: kafka-init
+      depends_on:
+        kafka:
+          condition: service_healthy
+      entrypoint: [ "/bin/bash", "-c" ]
+      command:
+        - |
+          for t in \
+            energy.production.updated \
+            energy.consumption.updated \
+            energy.surplus.detected \
+            energy.deficit.detected \
+            energy.request.created \
+            energy.offer.created \
+            energy.allocation.proposed \
+            energy.allocation.confirmed \
+            energy.storage.updated \
+            energy.node.unavailable \
+            energy.node.heartbeat \
+            energy.dlq; do
+            /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+              --create --if-not-exists --topic "$$t" --partitions 3 --replication-factor 1
+          done
+          echo "Tópicos criados."
+
+    kafka-ui:
+      image: kafbat/kafka-ui:latest
+      container_name: kafka-ui
+      ports:
+        - "8080:8080"
+      environment:
+        KAFKA_CLUSTERS_0_NAME: energy-local
+        KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      depends_on:
+        kafka:
+          condition: service_healthy
+
+    mongo:
+      image: mongo:7
+      container_name: mongo
+      ports:
+        - "27017:27017"
+      volumes:
+        - mongo-data:/data/db
+      healthcheck:
+        test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok" ]
+        interval: 10s
+        timeout: 5s
+        retries: 10
+
+    # ---------- Serviços ----------
+    coordinator:
+      build:
+        context: .
+        dockerfile: coordinator/Dockerfile
+      container_name: coordinator
+      ports:
+        - "2000:2000"
+      environment:
+        SERVER_PORT: 2000
+        NODE_ID: coordinator
+        SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+        SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/db_coordinator
+        HEARTBEAT_TIMEOUT_MS: 10000
+      depends_on:
+        kafka-init:
+          condition: service_completed_successfully
+        mongo:
+          condition: service_healthy
+      restart: unless-stopped
+
+    central:
+      build:
+        context: .
+        dockerfile: central/Dockerfile
+      container_name: central
+      ports:
+        - "2005:2005"
+      environment:
+        SERVER_PORT: 2005
+        NODE_ID: central
+        SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+        SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/db_central
+      depends_on:
+        kafka-init:
+          condition: service_completed_successfully
+        mongo:
+          condition: service_healthy
+      restart: unless-stopped
+
+    node-a:
+      <<: *node-common
+      container_name: node-a
+      ports:
+        - "2006:2006"
+      environment:
+        SERVER_PORT: 2006
+        NODE_ID: node-a
+        SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+        SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/db_node_a
+        HEARTBEAT_INTERVAL_MS: 3000
+
+    node-b:
+      <<: *node-common
+      container_name: node-b
+      ports:
+        - "2023:2023"
+      environment:
+        SERVER_PORT: 2023
+        NODE_ID: node-b
+        SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+        SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/db_node_b
+        HEARTBEAT_INTERVAL_MS: 3000
+
+  volumes:
+    kafka-data:
+    mongo-data:
