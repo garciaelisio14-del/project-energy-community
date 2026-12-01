@@ -1,3 +1,40 @@
+server:
+  port: ${SERVER_PORT:2006}
+
 spring:
   application:
     name: consumer-node
+  mongodb:
+    uri: ${SPRING_MONGODB_URI:mongodb://localhost:27017/db_node_a}
+  data:
+    mongodb:
+      auto-index-creation: true
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
+    consumer:
+      group-id: ${NODE_ID:node-a}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: always
+
+node:
+  id: ${NODE_ID:node-a}
+  interval-minutes: ${NODE_INTERVAL_MINUTES:60}      # 1 intervalo simulado = 60 min
+  tick-ms: ${NODE_TICK_MS:10000}                     # fecha um intervalo de 10 em 10 s reais
+  heartbeat-interval-ms: ${HEARTBEAT_INTERVAL_MS:3000}
+  zone: ${NODE_ZONE:Africa/Luanda}

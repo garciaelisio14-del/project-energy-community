@@ -1,0 +1,25 @@
+package ao.ucan.sdp2.contracts;
+
+public enum EventType {
+    ENERGY_PRODUCTION_UPDATED(Topics.PRODUCTION_UPDATED),
+    ENERGY_CONSUMPTION_UPDATED(Topics.CONSUMPTION_UPDATED),
+    ENERGY_SURPLUS_DETECTED(Topics.SURPLUS_DETECTED),
+    ENERGY_DEFICIT_DETECTED(Topics.DEFICIT_DETECTED),
+    ENERGY_REQUEST_CREATED(Topics.REQUEST_CREATED),
+    ENERGY_OFFER_CREATED(Topics.OFFER_CREATED),
+    ENERGY_ALLOCATION_PROPOSED(Topics.ALLOCATION_PROPOSED),
+    ENERGY_ALLOCATION_CONFIRMED(Topics.ALLOCATION_CONFIRMED),
+    ENERGY_STORAGE_UPDATED(Topics.STORAGE_UPDATED),
+    ENERGY_NODE_UNAVAILABLE(Topics.NODE_UNAVAILABLE),
+    NODE_HEARTBEAT(Topics.NODE_HEARTBEAT);
+
+    private final String topic;
+
+    EventType(String topic) {
+        this.topic = topic;
+    }
+
+    public String topic() {
+        return topic;
+    }
+}
